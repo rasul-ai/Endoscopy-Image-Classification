@@ -33,16 +33,19 @@ image classification on a customized 15-class version of the public
 │   ├── blocks.py               #   CNNwithSE, SEBlock, SEResNet, MLP Classifier
 │   ├── model.py                #   CrossAttention + LAG/CGLE (full model)
 │   ├── ablations/              #   global_only, local_only, fusion_no_ca
+│   ├── fusion_variants.py      #   CGLETokens, CGLEResidual (local branch reaches the head)
 │   ├── dataset.py              #   folder-based Dataset with fixed class order
 │   └── data.py                 #   transforms + DataLoaders
 ├── scripts/
 │   ├── train.py                # train CGLE or an ablation (--model ...)
 │   ├── test.py                 # test-set accuracy / precision / recall / F1
+│   ├── run_comparison.sh       # fusion comparison: 4 models x 3 seeds
 │   └── validate_external.py    # evaluate on external datasets (e.g. Kvasir-v1, Gastrovision)
 ├── baselines/                  # comparison models
 │   ├── resnet50/               #   train.py, test.py, evaluate_stats.py
 │   ├── balanced_mixup/         #   train.py, test.py, evaluate_stats.py
 │   └── divgi/                  #   single-label fork of DivGI + evaluate_stats.py
+├── tests/                      # checks that both branches affect the output
 ├── statistics/                 # statistical & clinical validation
 │   ├── stat_utils.py           #   DeLong, bootstrap CI, calibration, HL test, DCA
 │   ├── evaluate_cgle.py        #   all metrics + scores.npz for CGLE
@@ -127,6 +130,32 @@ CGLE training settings in `scripts/train.py`:
 - Scheduler: ReduceLROnPlateau (factor 0.3, patience 2, min lr 1e-6).
 - Inputs resized to 720×576.
 - Checkpoints: the latest epoch is saved for resuming, and the checkpoint with the best validation macro-F1 is saved separately.
+
+### Fusion variants
+
+In the released `cgle` model both branches are pooled to one token before cross-attention. With a
+single key, every attention weight is 1, so the local features do not affect the output.
+`cgle/fusion_variants.py` adds two variants in which they do. The original model and `cgle.pth`
+are unchanged.
+
+| `--model` | Fusion | Role in the comparison |
+|---|---|---|
+| `global_only` | none | does the local branch help at all? |
+| `fusion_no_ca` | concatenation | does attention beat plain concatenation? |
+| `cgle_residual` | projected local features added to the single-token attention output | does attention beat plain addition? |
+| `cgle_tokens` | 4 strip queries attend to the 8×8 global map, with a residual connection | token-level cross-attention |
+
+The variants have not been trained yet, so there are no results or weights for them.
+
+```bash
+python -m unittest discover -s tests -v     # CPU, no dataset needed
+bash scripts/run_comparison.sh              # print the commands (4 models x 3 seeds)
+bash scripts/run_comparison.sh --run        # train and test them
+```
+
+`--seed` fixes the initialisation and the batch order. `scripts/test.py` writes per-image
+predictions to `test_predictions.csv`. `CGLETokens` returns its attention weights with
+`model(image, return_attention=True)`.
 
 ## Acknowledgements
 

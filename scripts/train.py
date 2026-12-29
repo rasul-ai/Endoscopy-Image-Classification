@@ -5,6 +5,7 @@ Train CGLE (or one of its ablation variants) on the 15-class HyperKvasir subset.
     python scripts/train.py --model global_only --out runs/global_only
     python scripts/train.py --model local_only  --out runs/local_only
     python scripts/train.py --model fusion_no_ca --out runs/fusion_no_ca
+    python scripts/train.py --model cgle_tokens --seed 0 --out runs/cgle_tokens/seed0
 
 Outputs (under --out):
     checkpoints/model.pth       latest epoch (training resumes from it if present)
@@ -15,7 +16,9 @@ Outputs (under --out):
 import os
 import sys
 import time
+import random
 import argparse
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -42,7 +45,18 @@ parser.add_argument("--data", default="data/new_dataset_15", help="dataset root 
 parser.add_argument("--out", default="runs/cgle", help="output directory")
 parser.add_argument("--epochs", type=int, default=50)
 parser.add_argument("--patience", type=int, default=50, help="early-stopping patience on val loss")
+parser.add_argument("--seed", type=int, default=None, help="random seed (default: unseeded)")
 args = parser.parse_args()
+
+
+def set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)  # seeds CPU and all GPUs
+
+
+if args.seed is not None:
+    set_seed(args.seed)
 
 # ------------------- Setup -------------------
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -74,6 +88,10 @@ acc_plot_path   = os.path.join(plots_dir, "accuracy_curve.png")
 data = preprocess_dataset(root_dir=args.data)
 train_loader = data.train_dataloader
 val_loader   = data.validation_dataloader
+if args.seed is not None:
+    # os.listdir order depends on the filesystem; sort so a seed gives the same batches everywhere
+    ds = data.training_dataset
+    ds.images, ds.labels = map(list, zip(*sorted(zip(ds.images, ds.labels))))
 CLASS_TO_IDX = data.training_dataset.class_to_idx
 print(f"Class order: {[k for k, v in sorted(CLASS_TO_IDX.items(), key=lambda x: x[1])]}")
 
@@ -100,6 +118,8 @@ if os.path.exists(model_path):
     checkpoint = torch.load(model_path, map_location=device, weights_only=False)
     model.load_state_dict(checkpoint["model_state_dict"])
     optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+    if "scheduler_state_dict" in checkpoint:
+        scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
     train_losses  = checkpoint.get("train_loss", [])
     val_losses    = checkpoint.get("valid_loss", [])
     train_accuracy = checkpoint.get("t_accuracy", [])
@@ -111,6 +131,9 @@ if os.path.exists(model_path):
 # ------------------- Training Loop -------------------
 total_epochs = args.epochs
 for epoch in range(start_epoch, total_epochs + 1):
+    if args.seed is not None:
+        # Per-epoch seed: same batch order for every model, and after a resume
+        set_seed(args.seed * 10_000 + epoch)
     model.train()
     s_time = time.time()
     train_loss = 0.0
@@ -183,10 +206,13 @@ for epoch in range(start_epoch, total_epochs + 1):
           f"F1: {val_f1:.4f}, BACC: {val_bacc:.4f}")
 
     # --- Save Checkpoint (latest, used for resume) ---
+    is_best = val_f1 > best_val_f1
+    best_val_f1 = max(val_f1, best_val_f1)
     ckpt_payload = {
         'epoch':                epoch,
         'model_state_dict':     model.state_dict(),
         'optimizer_state_dict': optimizer.state_dict(),
+        'scheduler_state_dict': scheduler.state_dict(),
         'train_loss':           train_losses,
         'valid_loss':           val_losses,
         't_accuracy':           train_accuracy,
@@ -194,13 +220,13 @@ for epoch in range(start_epoch, total_epochs + 1):
         'val_f1':               val_f1,
         'best_val_f1':          best_val_f1,
         'class_to_idx':         CLASS_TO_IDX,
+        'model_name':           args.model,
+        'seed':                 args.seed,
     }
     torch.save(ckpt_payload, model_path)
 
     # --- Save Best Model (by val F1) ---
-    if val_f1 > best_val_f1:
-        best_val_f1 = val_f1
-        ckpt_payload['best_val_f1'] = best_val_f1
+    if is_best:
         torch.save(ckpt_payload, best_model_path)
         print(f"  ✓ Best model saved (val_F1={best_val_f1:.4f})")
 

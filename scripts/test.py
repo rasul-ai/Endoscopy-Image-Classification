@@ -3,6 +3,9 @@ Evaluate a trained CGLE / ablation checkpoint on the test split (paper Tables 1 
 
     python scripts/test.py --ckpt checkpoints/cgle.pth
     python scripts/test.py --model fusion_no_ca --ckpt checkpoints/ablation_fusion_no_ca.pth --out results/test/fusion_no_ca
+
+Outputs (under --out): test_metrics.csv, test_predictions.csv (one row per image:
+label, prediction and class probabilities), test_confusion_matrix.png
 """
 import os
 import sys
@@ -61,6 +64,7 @@ print(f"Classes: {class_names}")
 # ------------------- Inference -------------------
 all_preds  = []
 all_labels = []
+all_probs  = []
 
 with torch.no_grad():
     for images, labels in test_loader:
@@ -69,6 +73,7 @@ with torch.no_grad():
         preds = torch.argmax(outputs, dim=1).cpu().tolist()
         all_preds.extend(preds)
         all_labels.extend(labels.tolist())
+        all_probs.append(torch.softmax(outputs, dim=1).cpu())
 
 # ------------------- Metrics -------------------
 acc       = accuracy_score(all_labels, all_preds)
@@ -84,6 +89,17 @@ print(f"F1 Score : {f1:.4f}")
 
 os.makedirs(args.out, exist_ok=True)
 
+# ------------------- Per-image Predictions -------------------
+# The test loader is not shuffled, so rows follow test_dataset.images
+predictions = pd.DataFrame({
+    'image': [os.path.relpath(p, args.data) for p in data.test_dataset.images],
+    'label': [class_names[i] for i in all_labels],
+    'prediction': [class_names[i] for i in all_preds],
+})
+probs = pd.DataFrame(torch.cat(all_probs).numpy(), columns=[f"prob_{c}" for c in class_names])
+pd.concat([predictions, probs], axis=1).sort_values('image').to_csv(
+    os.path.join(args.out, "test_predictions.csv"), index=False)
+
 # ------------------- Confusion Matrix -------------------
 cm   = confusion_matrix(all_labels, all_preds)
 disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
@@ -96,4 +112,4 @@ plt.close()
 pd.DataFrame([{
     'Accuracy': acc, 'Precision': precision, 'Recall': recall, 'F1 Score': f1
 }]).to_csv(os.path.join(args.out, "test_metrics.csv"), index=False)
-print(f"Saved: {args.out}/test_confusion_matrix.png, {args.out}/test_metrics.csv")
+print(f"Saved: {args.out}/test_confusion_matrix.png, {args.out}/test_metrics.csv, {args.out}/test_predictions.csv")
