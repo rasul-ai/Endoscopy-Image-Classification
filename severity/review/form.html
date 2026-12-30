@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endoscopy image review</title>
+<style>
+:root{--bg:#f4f5f6;--card:#fff;--ink:#1c2226;--soft:#566068;--line:#cbd2d6;--on:#0b5f6b;--onbg:#e2f1f3;--bad:#a3271c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",Arial,sans-serif}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 16px;cursor:pointer}
+button.main{background:var(--on);border-color:var(--on);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #e39a1c;outline-offset:2px}
+#start,#end{max-width:700px;margin:32px auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:24px 32px}
+h1{font-size:25px;margin:0 0 12px}h2{font-size:17px;margin:20px 0 6px}
+#work{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh}
+#view{background:#000;overflow:auto;display:flex;position:relative}
+#img{margin:auto;max-width:100%;max-height:100vh;object-fit:contain;width:100%;height:100%;cursor:zoom-in}
+#view.big #img{max-width:none;max-height:none;width:200%;height:auto;cursor:zoom-out}
+#side{overflow:auto;padding:16px 20px;background:var(--card);border-left:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;color:var(--soft);font-size:14px}
+progress{width:100%;height:8px;margin:6px 0 10px;accent-color:var(--on)}
+fieldset{border:0;padding:0;margin:0 0 14px}legend{font-weight:600;padding:0;margin-bottom:5px}
+.hint{color:var(--soft);font-size:14px}
+label.o{display:flex;gap:9px;align-items:baseline;border:1px solid var(--line);border-radius:6px;padding:5px 10px;margin-bottom:3px;cursor:pointer}
+label.o:has(input:checked){background:var(--onbg);border-color:var(--on)}
+label.o:has(input:disabled){opacity:.4;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:4px}.row label.o{flex:1 1 auto;padding:6px 8px;gap:6px}
+textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:#fff}
+.nav{display:flex;gap:8px;justify-content:space-between;margin:12px 0}
+#need,.err{color:var(--bad);min-height:1.4em}
+@media(max-width:860px){#work{display:block;height:auto}#view{height:52vh}#img{max-height:52vh}}
+</style></head><body>
+<div id="start">
+<h1>Endoscopy image review</h1>
+<p>Thank you for helping. There are <b id="n"></b> single still images: ulcerative colitis, the gastro-esophageal junction, and dyed polyp resection sites. Please judge each image only from what you can see.</p>
+<h2>For each image</h2>
+<ol><li>Choose the <b>one best answer</b>.</li>
+<li>Tick any <b>other answer that would also be reasonable</b>. Leave this empty if only one is.</li>
+<li>Say how sure you are and whether the image quality is good enough.</li></ol>
+<p>Some images are difficult on purpose. &ldquo;Cannot tell&rdquo; is a useful answer. Please do not look images up or discuss them with another reviewer before you finish.</p>
+<h2>Saving</h2>
+<p>Answers are saved in this browser on this computer, so you can stop and return. Nothing is sent anywhere. At the end, download the answer file and send it back.</p>
+<p><label for="who"><b>Your initials or a code</b></label><input type="text" id="who" maxlength="20" autocomplete="off"></p>
+<p class="err" id="starterr" role="alert"></p>
+<p><button class="main" id="go">Start or continue</button> <button id="loadb">Continue from an answer file</button><input type="file" id="load" accept=".csv" hidden></p>
+</div>
+<div id="work" hidden>
+<div id="view"><img id="img" alt="Endoscopy image to review"></div>
+<div id="side">
+<div class="top"><span id="pos"></span><span id="done"></span></div><progress id="bar"></progress>
+<p class="err" id="imgerr" role="alert" hidden>The image could not be opened. Extract the whole zip file first, then open review.html from the extracted folder.</p>
+<form id="f"></form>
+<div id="need" role="alert"></div>
+<div class="nav"><button id="prev">Back</button><button class="main" id="next">Next</button></div>
+<p class="hint">Click the image to enlarge it. Press Enter for next.</p>
+<button id="save">Download answers so far</button> <button id="miss">Go to first unanswered</button>
+</div></div>
+<div id="end" hidden><h1>All images are answered</h1><p>Please download the answer file and send it back. Thank you.</p>
+<button class="main" id="save2">Download answers</button> <button id="back">Go back to the images</button></div>
+<script>
+const ITEMS=/*ITEMS*/[],SET="/*SET*/";
+const Q={uc:{t:"Ulcerative colitis: Mayo endoscopic subscore",o:[["mayo-0","0 – normal or inactive","0"],["mayo-1","1 – mild: erythema, decreased vascular pattern","1"],["mayo-2","2 – moderate: marked erythema, absent vascular pattern, erosions","2"],["mayo-3","3 – severe: spontaneous bleeding, ulceration","3"]]},
+egj:{t:"Gastro-esophageal junction: Los Angeles grade",o:[["z-line","Normal Z-line, no esophagitis","Normal"],["la-a","A – mucosal break(s) of 5 mm or less","A"],["la-b","B – break over 5 mm, not joining between folds","B"],["la-c","C – breaks joining between folds, under 75% of circumference","C"],["la-d","D – breaks covering 75% or more of circumference","D"]]},
+dyed:{t:"Dyed site",o:[["lifted-polyps","Lifted polyp, before removal","Polyp"],["resection-margins","Resection margin or site, after removal","Margin"],["both","Both are visible","Both"]]}};
+const X=[["other","None of these (please comment)"],["cannot-tell","Cannot tell from this image"]];
+const $=i=>document.getElementById(i),F=["best","also","sure","quality","comment"];
+let who="",A={},i=0;
+const key=()=>"review:"+SET+":"+who.toLowerCase(),ok=a=>a&&a.best&&a.sure&&a.quality,nd=()=>ITEMS.filter(t=>ok(A[t[0]])).length;
+const persist=()=>{try{localStorage.setItem(key(),JSON.stringify(A))}catch(e){$("need").textContent="This browser cannot save answers. Download them before you close the page."}};
+const opt=(type,name,v,text)=>`<label class="o"><input type="${type}" name="${name}" value="${v}"><span>${text}</span></label>`;
+function show(k){i=Math.max(0,Math.min(ITEMS.length-1,k));const[id,fam]=ITEMS[i],q=Q[fam],a=A[id]||{};
+ $("start").hidden=$("end").hidden=true;$("work").hidden=false;$("view").className="";$("need").textContent="";$("imgerr").hidden=true;
+ $("img").src="images/"+id+".jpg";$("pos").textContent=`Image ${i+1} of ${ITEMS.length} (${id})`;
+ $("f").innerHTML=`<fieldset><legend>${q.t}</legend>${q.o.concat(X).map(o=>opt("radio","best",o[0],o[1])).join("")}</fieldset>
+ <fieldset><legend>Would another answer also be reasonable?</legend><div class="row">${q.o.map(o=>opt("checkbox","also",o[0],o[2])).join("")}</div></fieldset>
+ <fieldset><legend>How sure are you?</legend><div class="row">${["low","medium","high"].map(v=>opt("radio","sure",v,v)).join("")}</div></fieldset>
+ <fieldset><legend>Image quality</legend><div class="row">${opt("radio","quality","adequate","adequate")+opt("radio","quality","poor","too poor to grade")}</div></fieldset>
+ <fieldset><legend>Comment (optional)</legend><textarea name="comment" rows="1" maxlength="400" aria-label="Comment"></textarea></fieldset>`;
+ for(const e of $("f").elements)if(e.type=="radio")e.checked=a[e.name]==e.value;else if(e.type=="checkbox")e.checked=(a.also||[]).includes(e.value);else if(e.name)e.value=a.comment||"";
+ sync();$("prev").disabled=!i;$("side").scrollTop=0}
+function sync(){const b=$("f").querySelector("[name=best]:checked"),none=b&&(b.value=="other");
+ for(const e of $("f").querySelectorAll("[name=also]")){e.disabled=none||(b&&b.value==e.value);if(e.disabled)e.checked=false}
+ $("done").textContent=nd()+" answered";$("bar").max=ITEMS.length;$("bar").value=nd()}
+function store(){const d=new FormData($("f")),id=ITEMS[i][0];
+ A[id]={best:d.get("best")||"",also:d.getAll("also"),sure:d.get("sure")||"",quality:d.get("quality")||"",comment:d.get("comment")||""};persist()}
+function onchange_(){sync();store();sync()}
+function next(){const a=A[ITEMS[i][0]];
+ if(!ok(a)){$("need").textContent="Please choose a best answer, how sure you are, and the image quality.";return}
+ if(a.best=="other"&&!a.comment.trim()){$("need").textContent="Please say in the comment what you see.";return}
+ if(i<ITEMS.length-1)show(i+1);else miss()}
+function miss(){const k=ITEMS.findIndex(t=>!ok(A[t[0]]));if(k>=0)show(k);else{$("work").hidden=true;$("end").hidden=false}}
+const esc=v=>'"'+String(v).replace(/"/g,'""').replace(/\s+/g," ")+'"';
+function csv(){return["set,reviewer,id,"+F.join(",")].concat(ITEMS.filter(t=>A[t[0]]).map(([id])=>[SET,who,id,...F.map(k=>k=="also"?(A[id].also||[]).join(";"):A[id][k])].map(esc).join(","))).join("\n")+"\n"}
+function save(){const u=URL.createObjectURL(new Blob([csv()],{type:"text/csv"})),l=document.createElement("a");l.href=u;l.download="answers_"+who.replace(/[^\w-]/g,"_")+".csv";l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+function begin(){who=$("who").value.trim();if(!who){$("starterr").textContent="Please enter your initials or a code first.";return false}
+ try{A=JSON.parse(localStorage.getItem(key()))||{}}catch(e){A={}}return true}
+function readcsv(t){const out={};t.trim().split("\n").slice(1).forEach(l=>{const c=[...l.matchAll(/"((?:[^"]|"")*)"/g)].map(m=>m[1].replace(/""/g,'"'));
+  if(c.length!=8||c[0]!=SET)throw 0;out[c[2]]={best:c[3],also:c[4]?c[4].split(";"):[],sure:c[5],quality:c[6],comment:c[7]}});return out}
+$("n").textContent=ITEMS.length;
+$("go").onclick=()=>{if(begin())miss()};$("loadb").onclick=()=>{if(begin())$("load").click()};
+$("load").onchange=async e=>{try{A={...A,...readcsv(await e.target.files[0].text())};persist();miss()}catch(x){$("starterr").textContent="This file is not an answer file for this review."}};
+$("f").addEventListener("input",onchange_);$("f").onsubmit=e=>e.preventDefault();
+$("next").onclick=next;$("prev").onclick=()=>show(i-1);$("miss").onclick=miss;$("back").onclick=()=>show(0);$("save").onclick=$("save2").onclick=save;
+$("img").onerror=()=>$("imgerr").hidden=false;$("img").onclick=()=>$("view").classList.toggle("big");
+document.addEventListener("keydown",e=>{if($("work").hidden||e.ctrlKey||e.metaKey||e.altKey||/TEXTAREA|BUTTON/.test(e.target.tagName))return;
+ if(e.key=="Enter"){e.preventDefault();next()}});
+</script></body></html>

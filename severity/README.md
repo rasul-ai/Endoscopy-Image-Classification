@@ -10,7 +10,8 @@ grades or refers the image when it is unsure. Background and plan: [research_pla
 | `data.py` | Folds, label policies, label blurring, transforms, mixed-dataset sampling |
 | `frames.py` | Removes the green position box and empty borders; random black corners in training |
 | `metrics.py` | QWK, macro-F1, paired group bootstrap, referral, conformal grade ranges |
-| `../scripts/severity/` | `build_manifest.py`, `train.py`, `evaluate.py`, `run_experiments.sh` |
+| `review/form.html` | Offline form for the endoscopist |
+| `../scripts/severity/` | `build_manifest.py`, `train.py`, `evaluate.py`, `run_experiments.sh`, `build_review_set.py`, `score_review.py` |
 
 ## Protocol, fixed before any training
 
@@ -59,6 +60,20 @@ python scripts/severity/evaluate.py runs/severity/seed0/hk_only runs/severity/se
 
 `train.py` resumes when the same command is run again.
 
+## Endoscopist review
+
+```bash
+python scripts/severity/build_review_set.py --datasets ../dataset
+python scripts/severity/score_review.py runs/severity/review/key.csv answers_AB.csv answers_CD.csv
+```
+
+- Send only `runs/severity/review/endoscopy_review.zip`. Keep `key.csv` private: it holds the dataset labels.
+- 112 views of 102 HyperKvasir images: 63 that at least two of the four published models got wrong, 3 with
+  near-identical copies filed under other grades, 9 with in-between grades, 27 clear ones; 10 are shown twice.
+- The reviewer gives a best answer and any other reasonable answer, without seeing labels or predictions.
+- Answers are for analysis only, never for training or settings: these images are in the test folds.
+- Hard images were chosen by model errors, so their disagreement is not the error rate of the dataset.
+
 ## Known limits
 
 - The cleaned box leaves a black corner. Random black corners in training weaken this clue but do not
@@ -67,4 +82,6 @@ python scripts/severity/evaluate.py runs/severity/seed0/hk_only runs/severity/se
   dataset instead of the disease; `limuc_per_source` and the outside tests help to reveal this.
 - UC grading on HyperKvasir uses Mayo 1–3 only: it has no images labelled exactly Mayo 0.
 - Duplicate grouping cannot replace patient IDs, which HyperKvasir does not provide.
+- Set labels with grade order and contiguous conformal grade ranges are not new: cite OCP-PLL
+  (doi 10.1016/j.media.2026.104399). Its POP-Ord variant still has to be added to the `coarse_*` comparison.
 - Ungraded esophagitis images teach "esophagitis or not"; they cannot separate grade A from B–D.

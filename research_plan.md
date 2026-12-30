@@ -1,20 +1,20 @@
 # Research plan after literature review (2023–2026)
 
-> **Status, 30 December:** step 1 (preparation) is done on branch `severity-referral`, except reading the
-> full OCP-PLL paper, which is behind a paywall. The protocol in [severity/README.md](severity/README.md)
-> is the current version of the experiments. Two things changed while preparing:
+> **Status, 30 December 2026:** step 1 (preparation) is done on branch `severity-referral`. Training waits for
+> the GPU decision, possibly on 4 January 2027. The protocol in [severity/README.md](severity/README.md) is the
+> current version of the experiments. What changed while preparing:
 >
-> 1. **A shortcut in HyperKvasir.** The green position box appears in 97% of cecum, 99.8% of BBPS 2–3 and 100%
+> 1. **OCP-PLL has been read in full. The claim survives, but is narrower** (section 5).
+> 2. **A shortcut in HyperKvasir.** The green position box appears in 97% of cecum, 99.8% of BBPS 2–3 and 100%
 >    of impacted-stool images, but in 2% of polyp and 0% of esophagitis images. Blacking it out dropped the
 >    published CGLE model's recall on cecum from 100% to 88% (99 test images); the same black patch on polyps
 >    changed nothing. So part of the high score on "easy" classes comes from the box. All new models get
 >    cleaned frames, and one extra baseline measures the effect.
-> 2. **The decisive test was too weak.** HyperKvasir has only 74 in-between UC images, too few to show that set
+> 3. **The decisive test was too weak.** HyperKvasir has only 74 in-between UC images, too few to show that set
 >    labels beat dropping them. Step 3 now also blurs the grades of 80% of LIMUC training patients to "0–1" or
 >    "2–3", where the true grade is known, and compares set, drop and force on thousands of images.
+> 4. **The image set for an endoscopist is ready:** 102 images, 10 of them shown twice.
 >
-> OCP-PLL's public code trains one model per dataset and creates its uncertain labels artificially. I found no
-> endoscopy data, ordinary classes or referral in it, so the claim in section 5 still stands for now.
 > LIMUC itself contains ten images filed twice under neighbouring grades, a small real example of the ambiguity.
 
 30 December 2026. This updates sections 7 and 8 of [report.md](report.md). The paper corrections and data problems listed there still apply.
@@ -105,14 +105,39 @@ I tested this directly. Every class was cut to the same size (236 images; impact
 | [EndoExtend24 (2024)](https://arxiv.org/abs/2410.21302) | Pretrains on ten merged datasets with class mappings for different label detail | Severity scales; uncertain labels as sets; clean grading tests |
 | [Mayo scoring across cohorts (2026)](https://academic.oup.com/ecco-jcc/article/20/8/jjag122/8763903) | Trains on LIMUC, tests on two outside cohorts; agreement (QWK) 0.81–0.85 | One disease only; no mixed training; no referral reported |
 | [Uncertainty across endoscopy (2026)](https://doi.org/10.3390/biomedicines14071616) | Referral on HyperKvasir, normal or abnormal only | Referral for grades |
-| [OCP-PLL (2026)](https://pubmed.ncbi.nlm.nih.gov/43063796) | Uncertain labels and grade ranges on nine medical grading datasets | Several scales plus ordinary classes in one model. **Abstract and code page only; read the full paper first** |
+| [OCP-PLL (2026)](https://doi.org/10.1016/j.media.2026.104399) | Set labels, grade order and grade ranges on nine medical grading datasets. **Read in full; see below** | One model for several scales plus ordinary findings; combining datasets with different label detail; referral |
 | [CDW-CE](https://arxiv.org/abs/2412.01246), [CLoE](https://arxiv.org/abs/2508.13280) | Better losses and training order for Mayo grading | One scale only |
 
 **The claim to aim for:**
 
-> One endoscopy model that recognises findings and grades severity on several clinical scales, learns from datasets with exact, in-between and ungraded labels, and returns a grade range or a referral when the evidence is unclear.
+> One endoscopy model that recognises findings and grades severity on several clinical scales, by combining datasets that label the same scale in different detail (exact, in-between or ungraded), and refers an image when the evidence is unclear.
 
-I found no paper doing all of this. **The individual parts are known.** The paper must show that combining them beats the simple alternatives. OCP-PLL and RATNet are the two biggest threats to novelty.
+**What OCP-PLL already covers, so we must cite it and not claim it**
+
+- Training a medical grading model on a set of allowed grades while using their order.
+- Contiguous grade ranges with a coverage guarantee.
+- Real disagreement between readers as the source of a label set (one acne dataset).
+- Checking whether a grade range crosses the referral threshold, for diabetic retinopathy.
+
+**What it leaves open**
+
+| | OCP-PLL | Our plan |
+|---|---|---|
+| Training | One model per dataset, one scale each | One model, UC and esophagus scales plus ordinary findings |
+| Where label sets come from | Simulated from a model's confusions in 7 of 9 datasets; reader grades in 2 | The datasets' own coarser labels (Mayo 0–1, "esophagitis") |
+| Combining datasets | No | Yes; this is the decisive test |
+| Uncertain image | Always gives a range | Range or referral, with error measured at fixed referral rates |
+| Outside test | None; named as future work | Unseen LIMUC patients and GastroVision |
+| Endoscopy | None | Yes |
+
+**Consequences**
+
+1. **Combining datasets with different label detail is now the main claim.** Set labels and grade ranges are tools.
+2. **OCP-PLL becomes a required comparison.** Before training, add its simplest strong variant (POP-Ord, public code) to the blurred-label test. A reviewer will ask for it.
+3. **Ranges may be too wide to help.** Its ranges average about 2.6 grades, and about 65% cross the referral threshold in diabetic retinopathy. Mayo has only four grades, so width matters as much as coverage.
+4. **Expect small gains.** Its average improvement is 1.27 points of macro-accuracy.
+
+I found no paper doing all of this. **The individual parts are known.** The paper must show that combining them beats the simple alternatives. OCP-PLL and RATNet are the two biggest threats to novelty. The OCP-PLL supplement, which compares other ordinal range methods, has not been read.
 
 ## 6. Proposed model
 
@@ -161,28 +186,25 @@ I found no paper doing all of this. **The individual parts are known.** The pape
 | Clear improvement in esophagitis A versus B–D | 30–35% |
 | Referral gives a useful error reduction under clean evaluation | 80–85% |
 | Referral method beats plain confidence | ~40% |
-| Enough for the full method paper | ~40% |
+| Enough for the full method paper | ~35% (was 40% before reading OCP-PLL) |
 | At least the evaluation paper is publishable | ~70% |
 
 **The weakest point is esophagitis**: little public data, ambiguous labels and no outside grading test. The paper must state this openly.
 
 **If step 3 fails,** write the evaluation paper: what limits HyperKvasir classification. Lead with class difficulty not being explained by size, revised labels, duplicates, and referral. Steps 1, 2 and 5 are reused in full.
 
-## 9. What I need from you
+## 9. What is still needed
 
-1. Do you agree with **severity-aware classification with referral**?
-2. May I download **LIMUC** (3.8 GB; 70 GB is free)? TMC-UCM is reportedly on Baidu Drive, so you may need to fetch it. I have not confirmed its licence.
-3. Which **GPU**, and for how many hours?
-4. Can an **endoscopist** review about 100 boundary images? This is the most valuable addition you could make. It would show whether the errors are model mistakes or real ambiguity.
-5. Can you share the **reviewers' comments**?
-
-Step 1 needs no GPU and can start as soon as you agree.
+1. **An endoscopist** for the prepared image set; two if possible, so that their agreement can be measured. It would show whether the errors are model mistakes or real ambiguity. A non-clinician cannot replace this. Without a reviewer the experiments can still run, but the paper must state the limit and cannot say which label is right.
+2. **The GPU** and how many hours it is available.
+3. **The reviewers' comments** on the rejected paper.
+4. Optional: TMC-UCM, reportedly on Baidu Drive. I have not confirmed its licence.
 
 ## 10. Reliability of this review
 
 - **Measured on your files today:** sections 2 and 4 (referral table). Resolution and balancing results are from [report.md](report.md).
-- **Read in full or part:** RATNet, EndoExtend24, EndoDINO, FoPro-KD, the 2026 Mayo cohort study, the 2026 uncertainty study, EndoRare, PathoPolyp-Diff, EndoBench, the 4,263-image esophagitis study, ERS, Endo-UC, MultiAttenGastro, CDW-CE, CLoE.
-- **Abstract or search summary only:** GI-Bench, NCDD, NERO, OCP-PLL, and the TMC-UCM paper. The 2026 cohort study also describes TMC-UCM as public.
+- **Read in full or part:** RATNet, EndoExtend24, EndoDINO, FoPro-KD, the 2026 Mayo cohort study, the 2026 uncertainty study, EndoRare, PathoPolyp-Diff, EndoBench, the 4,263-image esophagitis study, ERS, Endo-UC, MultiAttenGastro, CDW-CE, CLoE. OCP-PLL in full, without its supplement.
+- **Abstract or search summary only:** GI-Bench, NCDD, NERO, and the TMC-UCM paper. The 2026 cohort study also describes TMC-UCM as public.
 - **Could not be opened:** a [2026 esophagitis grading study](https://doi.org/10.1177/20552076261458065) that uses HyperKvasir, HierTAC-Net, and DivGI's full text. DivGI reportedly learns hierarchical labels, so **predicting the group first is not new by itself**. Read all three before writing.
 - "I found none" means none in these searches, not proof that none exists.
 

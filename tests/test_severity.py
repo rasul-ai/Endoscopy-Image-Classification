@@ -2,7 +2,9 @@
 Checks for severity-aware classification.  python -m unittest tests.test_severity -v
 CPU, random weights, no dataset or download needed (manifest checks run only if it exists).
 """
+import csv
 import os
+import random
 import sys
 import unittest
 from collections import defaultdict
@@ -13,6 +15,9 @@ from sklearn.metrics import cohen_kappa_score, f1_score
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts", "severity"))
+import build_review_set
+import score_review
 from severity import metrics
 from severity.data import MixedSampler, PadToSquare, coarsen, external_rows, read_manifest, split_rows
 from severity.frames import clean_frame, find_box
@@ -236,6 +241,44 @@ class Manifest(unittest.TestCase):
             self.assertIn(r["label"], LABEL_SETS)
             if r["source"] == "hyperkvasir" and r["label"] != "uc-1-2":
                 self.assertTrue(set(LABEL_SETS[r["label"]]) <= set(CLASS15[r["class15"]]))
+
+
+@unittest.skipUnless(os.path.exists(MANIFEST), "manifest not built")
+class Review(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "data", "severity", "test_predictions.csv"), newline="") as fh:
+            predictions = {r["filename"]: r for r in csv.DictReader(fh)}
+        cls.make = staticmethod(lambda: build_review_set.arrange(*(lambda rng: (
+            build_review_set.select(read_manifest(MANIFEST), predictions, rng), rng))(random.Random(0))))
+        cls.order = cls.make()
+
+    def test_selection(self):
+        first = [r for r in self.order if not r["repeat_of"]]
+        self.assertEqual(len({r["group"] for r in first}), len(first))  # no near-duplicates among the images
+        self.assertTrue(all(r["wrong"] >= 2 for r in first if r["reason"] == "hard"))
+        self.assertTrue(all(r["wrong"] == 0 for r in first if r["reason"] == "clear"))
+        self.assertEqual([r["path"] for r in self.order], [r["path"] for r in self.make()])  # reproducible
+
+    def test_repeats_are_far_apart(self):
+        at = {r["id"]: i for i, r in enumerate(self.order)}
+        repeats = [r for r in self.order if r["repeat_of"]]
+        self.assertEqual(len(repeats), 10)
+        for r in repeats:
+            self.assertEqual(r["path"], self.order[at[r["repeat_of"]]]["path"])
+            self.assertGreaterEqual(at[r["id"]] - at[r["repeat_of"]], build_review_set.MIN_GAP)
+
+    def test_judge(self):
+        def j(label, best, also="", quality="adequate"):
+            r = score_review.judge({"label": label}, {"best": best, "also": also, "quality": quality})
+            return r["graded"], r["agree"], r["reasonable"], r["several"]
+        self.assertEqual(j("uc-1", "mayo-1"), (True, True, True, False))
+        self.assertEqual(j("uc-1", "mayo-2", "mayo-1"), (True, False, True, True))
+        self.assertEqual(j("uc-1-2", "mayo-2"), (True, True, True, False))
+        self.assertEqual(j("esophagitis-b-d", "la-c", "la-b"), (True, True, True, False))  # one grade in the dataset
+        self.assertEqual(j("dyed-lifted-polyps", "both"), (True, False, True, True))
+        self.assertEqual(j("uc-1", "cannot-tell", "mayo-1"), (False,) * 4)
+        self.assertEqual(j("uc-1", "mayo-1", quality="poor"), (False,) * 4)
 
 
 if __name__ == "__main__":
