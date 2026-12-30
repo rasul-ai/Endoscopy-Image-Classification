@@ -8,6 +8,10 @@ Referral thresholds and grade ranges are set on each fold's validation images on
 
 Grading agreement is measured inside the true finding: "given that this is UC, which grade?".
 It uses exact grades only, because an in-between label has no single right answer.
+A model trained with --only is compared on its own scale; it has no 15-class or referral result.
+
+Grade ranges (90% target) are given for two rules: growing towards the likelier neighbour, and the
+rule of OCP-PLL (Ju et al. 2027), which grows by equal steps to both sides.
 
 --external reads the reserved outside tests instead (train.py --external). The five fold
 models are averaged. Look at these once, for the final models.
@@ -21,7 +25,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from severity.labels import (CLASS15_MATRIX, CLASS15_NAMES, FINDING_SLICE, FINDINGS, LABEL_SETS, LEAF_INDEX, ORDINAL,
                              is_exact)
-from severity.metrics import (calibrate_ranges, grade_mae, grade_ranges, macro_f1, paired_bootstrap, qwk,
+from severity.metrics import (RANGE_SCORES, calibrate_ranges, grade_mae, grade_ranges, macro_f1, paired_bootstrap, qwk,
                               referral_report, referral_threshold)
 
 K15 = len(CLASS15_NAMES)
@@ -48,6 +52,8 @@ def grading(d, finding):
         p = d["p15"][:, EGJ15]
     else:
         p = d["probs"][:, FINDING_SLICE[finding]]
+    if str(d["only"]) not in ("", finding):
+        return None
     first = FINDING_SLICE[finding].start
     rows, y = [], []
     for i, label in enumerate(d["label"]):
@@ -64,12 +70,13 @@ def collect(folder):
     folds = [(load(folder, k, "val"), load(folder, k, "test")) for k in range(5)]
     for key in ("path", "group", "y15", "p15"):
         out[key] = np.concatenate([t[key] for _, t in folds])
+    out["only"] = str(folds[0][1]["only"])
     out["pred"] = out["p15"].argmax(1)
     if len(set(out["path"])) != len(out["path"]):
         raise SystemExit(f"{folder}: an image is tested in more than one fold")
     out["f1_folds"] = [macro_f1(t["y15"], t["p15"].argmax(1), K15) for _, t in folds]
     out["referral"] = {}
-    for rate in (0.05, 0.10, 0.20):
+    for rate in () if out["only"] else (0.05, 0.10, 0.20):
         r = [referral_report(t["p15"].argmax(1) == t["y15"], t["p15"].max(1),
                              referral_threshold(v["p15"].max(1), rate)) for v, t in folds]
         out["referral"][rate] = {k: np.mean([x[k] for x in r]) for k in r[0]}
@@ -79,8 +86,8 @@ def collect(folder):
             gv, gt = grading(v, f), grading(t, f)
             if gt is None:
                 break
-            lo, hi = grade_ranges(gt[2], calibrate_ranges(gv[2], gv[1]))
-            parts.append((t["path"][gt[0]], t["group"][gt[0]], gt[1], gt[2].argmax(1), lo, hi))
+            ranges = [x for s in RANGE_SCORES for x in grade_ranges(gt[2], calibrate_ranges(gv[2], gv[1], score=s), s)]
+            parts.append((t["path"][gt[0]], t["group"][gt[0]], gt[1], gt[2].argmax(1), *ranges))
         if parts:
             out["grade"][f] = [np.concatenate(x) for x in zip(*parts)]
     return out
@@ -108,7 +115,8 @@ def external(folder):
         keep = first["source"][i] == "limuc"
         out["limuc"] = (first["path"][i][keep], first["group"][i][keep], y[keep], p[keep].argmax(1))
     gv = (first["source"] == "gastrovision") & (first["y15"] >= 0)
-    out["gastrovision"] = (first["path"][gv], first["group"][gv], first["y15"][gv], first["p15"][gv].argmax(1))
+    if gv.any():
+        out["gastrovision"] = (first["path"][gv], first["group"][gv], first["y15"][gv], first["p15"][gv].argmax(1))
     return out
 
 
@@ -143,19 +151,26 @@ def main():
     f15 = lambda y, p: macro_f1(y, p, K15)
     for r in results:
         print(f"\n== {r['name']} ({len(r['pred'])} images)")
-        print(f"15 classes: accuracy {(r['pred'] == r['y15']).mean():.4f}  macro-F1 {f15(r['y15'], r['pred']):.4f}  "
-              f"folds {np.mean(r['f1_folds']):.4f} +- {np.std(r['f1_folds'], ddof=1):.4f}")
-        for f, (_, _, y, p, lo, hi) in r["grade"].items():
-            print(f"{f} grading ({len(y)} exact): QWK {qwk(y, p, len(FINDINGS[f])):.4f}  MAE {grade_mae(y, p):.4f}  "
-                  f"| 90% ranges: cover {((lo <= y) & (y <= hi)).mean():.3f}, {(hi - lo + 1).mean():.2f} grades on average")
+        if r["only"]:
+            print(f"trained for {r['only']} only")
+        else:
+            print(f"15 classes: accuracy {(r['pred'] == r['y15']).mean():.4f}  macro-F1 {f15(r['y15'], r['pred']):.4f}  "
+                  f"folds {np.mean(r['f1_folds']):.4f} +- {np.std(r['f1_folds'], ddof=1):.4f}")
+        for f, (_, _, y, p, *ranges) in r["grade"].items():
+            print(f"{f} grading ({len(y)} exact): QWK {qwk(y, p, len(FINDINGS[f])):.4f}  MAE {grade_mae(y, p):.4f}")
+            for s, lo, hi in zip(RANGE_SCORES, ranges[::2], ranges[1::2]):
+                print(f"  90% ranges, {s:9s} rule: cover {((lo <= y) & (y <= hi)).mean():.3f}, "
+                      f"{(hi - lo + 1).mean():.2f} grades on average")
         for rate, x in r["referral"].items():
             print(f"refer about {rate:.0%}: referred {x['referred']:.1%}, error {x['error_all']:.2%} -> "
                   f"{x['error_kept']:.2%}, errors caught {x['errors_referred']:.0%}")
     ref = results[0]
     for r in results[1:]:
         print(f"\n-- {r['name']} minus {ref['name']} (95% CI, resampling duplicate groups)")
-        j = aligned(ref["path"], r["path"])
-        print("macro-F1 %+.4f [%+.4f, %+.4f]" % paired_bootstrap(f15, ref["y15"], r["pred"][j], ref["pred"], ref["group"]))
+        if not (r["only"] or ref["only"]):
+            j = aligned(ref["path"], r["path"])
+            print("macro-F1 %+.4f [%+.4f, %+.4f]" % paired_bootstrap(
+                f15, ref["y15"], r["pred"][j], ref["pred"], ref["group"]))
         for f in ORDINAL:
             if f in r["grade"] and f in ref["grade"]:
                 a, b = r["grade"][f], ref["grade"][f]

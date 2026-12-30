@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the training commands. Add --run to execute them; finished runs are skipped.
 #   STEP=2 bash scripts/severity/run_experiments.sh          strong baselines
-#   STEP=3 bash scripts/severity/run_experiments.sh --run    decisive LIMUC test
+#   STEP=3 bash scripts/severity/run_experiments.sh --run    decisive LIMUC test and OCP-PLL comparison
 #   FOLDS="0" STEP=3 ...                                     one fold first, to time it
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -25,7 +25,11 @@ case "$STEP" in
       "limuc_shared|$b $both"
       "coarse_drop|$b $c --policy drop"
       "coarse_force|$b $c --policy force"
-      "coarse_set|$b $c --policy set") ;;
+      "coarse_set|$b $c --policy set"
+      # comparison with OCP-PLL (Ju et al. 2027); ocp_* are one model for the UC scale alone
+      "coarse_pop_ord|$b $c --loss pop_ord"
+      "ocp_uc_pooled|$b $c --loss pop_ord --only uc"
+      "ocp_uc_hk|$b --loss pop_ord --only uc --epochs 100") ;;
   4) b="--backbone $BACKBONE --size $SIZE"
      configs=(
       "ordinal|$b $both --grade_head ordinal"

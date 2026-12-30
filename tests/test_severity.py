@@ -19,11 +19,13 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "severity"))
 import build_review_set
 import score_review
 from severity import metrics
-from severity.data import MixedSampler, PadToSquare, coarsen, external_rows, read_manifest, split_rows
+from severity.data import (MixedSampler, PadToSquare, coarsen, external_rows, only_finding, read_manifest,
+                           split_rows)
 from severity.frames import clean_frame, find_box
 from severity.labels import (CLASS15, CLASS15_MATRIX, CLASS15_NAMES, LABEL_SETS, LEAF_INDEX, LEAVES, apply_policy,
                              label_mask)
 from severity.model import OrdinalHead, SeverityModel, set_loss
+from severity.pop_ord import PopOrdLoss
 
 MANIFEST = os.path.join(ROOT, "data", "severity", "manifest.csv")
 
@@ -122,6 +124,48 @@ class Model(unittest.TestCase):
             opt.zero_grad(), set_loss(head(z), masks).backward(), opt.step()
         hard = blurred & (grade >= 2)
         self.assertGreater((head(z).argmax(1) == grade)[hard].float().mean().item(), 0.9)
+
+
+class PopOrd(unittest.TestCase):
+    """Comparison method from OCP-PLL. It was also checked against the original code (commit 64a9724)."""
+    LABELS = sorted(LABEL_SETS)
+
+    def setUp(self):
+        self.masks = torch.stack([label_mask(c) for c in self.LABELS])
+        self.index = torch.arange(len(self.masks))
+
+    def test_grade_order_adds_nothing_at_the_start_for_our_label_sets(self):
+        self.assertLessEqual(self.masks.sum(1).max(), 2)
+        uniform = self.masks / self.masks.sum(1, keepdim=True)
+        for sigma in (0.5, 1.0, 1.5):
+            self.assertTrue(torch.allclose(PopOrdLoss(self.masks, sigma).confidence, uniform))
+        three = torch.tensor([[True, True, True, False]])  # with three grades the order does matter
+        self.assertGreater(PopOrdLoss(three).confidence[0, 1], 0.34)
+
+    def test_gradient_equals_set_loss_when_confidences_are_current(self):
+        torch.manual_seed(0)
+        z = torch.randn(self.masks.shape, requires_grad=True)
+        pop = PopOrdLoss(self.masks)
+        pop.update(z.log_softmax(1), self.index)
+        a, = torch.autograd.grad(pop(z.log_softmax(1), self.index), z)
+        b, = torch.autograd.grad(set_loss(z.log_softmax(1), self.masks), z)
+        self.assertTrue(torch.allclose(a, b, atol=1e-6))
+
+    def test_unlikely_grade_is_removed_after_warmup(self):
+        pop = PopOrdLoss(torch.tensor([[True, True, False], [True, True, False]]), warmup=10)
+        logp = torch.tensor([[0.0, -12.0, 0.0], [0.0, -1.0, 0.0]]).log_softmax(1)
+        for epoch in range(11):
+            self.assertEqual(pop.allowed.sum(), 4)
+            pop.update(logp, torch.arange(2))
+            pop.end_of_epoch(epoch)
+        self.assertEqual(pop.allowed.tolist(), [[1, 0, 0], [1, 1, 0]])
+        self.assertTrue(torch.isfinite(pop(torch.tensor([[-1.0, float("-inf"), -1.0]]), torch.tensor([0]))))
+
+    def test_ocp_ranges(self):
+        # Fig. 1C of the paper: scores 1.00 0.98 0.90 0.55 0.90, threshold 0.95 -> grades 2 to 4
+        p = np.array([[0.02, 0.08, 0.15, 0.55, 0.20]])
+        np.testing.assert_allclose(metrics._ring_scores(p), [[1.0, 0.98, 0.90, 0.55, 0.90]])
+        self.assertEqual([int(x[0]) for x in metrics.grade_ranges(p, 0.95, "ocp")], [2, 4])
 
 
 class Metrics(unittest.TestCase):
@@ -235,6 +279,14 @@ class Manifest(unittest.TestCase):
             tested += [r["path"] for r in s["test"]]
         self.assertEqual(len(tested), 10553)
         self.assertEqual(len(set(tested)), 10553)
+
+    def test_single_scale_model_sees_the_same_uc_images(self):
+        parts = split_rows(self.rows, 0, ("hyperkvasir", "limuc"), "set", 0.8)
+        uc = only_finding(parts["train"], "uc")
+        n = int(sum(r["source"] == "hyperkvasir" for r in parts["train"]) * 0.5)
+        drawn = [[rows[i]["path"] for i in MixedSampler(rows, n_extra=k)] for rows, k in ((parts["train"], None), (uc, n))]
+        paths = {r["path"] for r in uc}
+        self.assertEqual({p for p in drawn[0] if p in paths}, set(drawn[1]))
 
     def test_labels_match_the_original_classes(self):
         for r in self.rows:

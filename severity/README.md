@@ -7,6 +7,7 @@ grades or refers the image when it is unsure. Background and plan: [research_pla
 |---|---|
 | `labels.py` | 9 findings, 17 leaves (finding + grade), label sets, link to the original 15 classes |
 | `model.py` | Finding × grade model, ordinal and nominal heads, flat 15-class baseline, set loss |
+| `pop_ord.py` | POP-Ord loss of OCP-PLL, for comparison (MIT License, see file) |
 | `data.py` | Folds, label policies, label blurring, transforms, mixed-dataset sampling |
 | `frames.py` | Removes the green position box and empty borders; random black corners in training |
 | `metrics.py` | QWK, macro-F1, paired group bootstrap, referral, conformal grade ranges |
@@ -48,6 +49,28 @@ The `coarse_*` runs blur the grades of 80% of LIMUC training patients to "0–1"
 dataset that records only remission or active disease. HyperKvasir alone has 74 in-between UC
 images, too few to answer the third question. All validation and test labels stay untouched.
 
+**Comparison with OCP-PLL (step 3)**
+
+OCP-PLL trains one model per dataset and clinical scale. Its POP-Ord loss runs here with our network, images
+and recipe, so differences come from the method and not from the backbone.
+
+| Run | Model | Training images | Loss |
+|---|---|---|---|
+| `coarse_pop_ord` | All findings | As `coarse_set` | POP-Ord |
+| `ocp_uc_pooled` | UC only | The UC images of `coarse_set` | POP-Ord |
+| `ocp_uc_hk` | UC only | HyperKvasir UC images, 100 epochs | POP-Ord, closest to the published method |
+
+| Comparison | UC QWK expected or needed |
+|---|---|
+| `coarse_set` − `coarse_pop_ord` | No clear difference expected; report it, do not claim a better loss |
+| `coarse_set` − `ocp_uc_pooled` | Interval above −0.02: one model for everything costs little |
+| `coarse_set` − `ocp_uc_hk` | Interval above 0: combining datasets helps |
+
+- The two losses are nearly the same here. Every label set has at most two neighbouring grades, so the ordinal
+  start of POP-Ord is 50/50, and its gradient equals ours when its confidences are up to date.
+- Not included: the learnable kernel (UCOR), VALEN and IDGP, and the medical foundation backbones.
+- `evaluate.py` reports grade ranges with our rule and with the OCP-PLL rule, for every model.
+
 ## Running
 
 ```bash
@@ -83,5 +106,5 @@ python scripts/severity/score_review.py runs/severity/review/key.csv answers_AB.
 - UC grading on HyperKvasir uses Mayo 1–3 only: it has no images labelled exactly Mayo 0.
 - Duplicate grouping cannot replace patient IDs, which HyperKvasir does not provide.
 - Set labels with grade order and contiguous conformal grade ranges are not new: cite OCP-PLL
-  (doi 10.1016/j.media.2026.104399). Its POP-Ord variant still has to be added to the `coarse_*` comparison.
+  (doi 10.1016/j.media.2026.104399).
 - Ungraded esophagitis images teach "esophagitis or not"; they cannot separate grade A from B–D.

@@ -133,7 +133,7 @@ I tested this directly. Every class was cut to the same size (236 images; impact
 **Consequences**
 
 1. **Combining datasets with different label detail is now the main claim.** Set labels and grade ranges are tools.
-2. **OCP-PLL becomes a required comparison.** Before training, add its simplest strong variant (POP-Ord, public code) to the blurred-label test. A reviewer will ask for it.
+2. **OCP-PLL is a required comparison, now coded** (three runs per fold in step 3; see [severity/README.md](severity/README.md)). The paper cannot claim a better loss: for our two-grade label sets, its POP-Ord loss and ours have the same gradient up to delayed updates. What can be shown is that one model over several datasets and scales matches or beats separate models.
 3. **Ranges may be too wide to help.** Its ranges average about 2.6 grades, and about 65% cross the referral threshold in diabetic retinopathy. Mayo has only four grades, so width matters as much as coverage.
 4. **Expect small gains.** Its average improvement is 1.27 points of macro-accuracy.
 
@@ -162,7 +162,7 @@ I found no paper doing all of this. **The individual parts are known.** The pape
 |---|---|---|---|
 | 1. Preparation | Duplicate-grouped 5-fold splits; one shared recipe; data loaders; loss; tests; read OCP-PLL in full | None | Novelty claim survives OCP-PLL |
 | 2. Strong baselines | ResNet50 and one modern backbone at 224 and 448 px; CGLE and concatenation retrained identically | Yes | Always useful |
-| 3. **Decisive test** | Add LIMUC with the set loss. Compare against (a) HyperKvasir only, (b) dropping uncertain labels, (c) forcing them into one class, (d) a separate head per dataset, as in RATNet | Yes | Set labels beat (a)–(d) on UC grading, with CIs that exclude 0 |
+| 3. **Decisive test** | Add LIMUC with the set loss. Compare against (a) HyperKvasir only, (b) dropping uncertain labels, (c) forcing them into one class, (d) a separate head per dataset, as in RATNet, (e) OCP-PLL | Yes | Set labels beat (a)–(d) and OCP-PLL on HyperKvasir alone, with CIs that exclude 0; at most 0.02 QWK worse than a UC-only OCP-PLL model on the same images |
 | 4. Esophagitis | Ordinal head; add ungraded esophagitis and extra z-line images | Yes | Agreement on the A/B–D scale improves and z-line is not harmed |
 | 5. Referral | Error at 5%, 10% and 20% referral; grade ranges; compare with plain confidence and with averaging several models | Little | Beats plain confidence |
 | 6. Attention | Regional attention against concatenation | Yes | It wins; otherwise drop it |

@@ -11,7 +11,7 @@ from torchvision import transforms as T
 from torchvision.transforms import functional as TF
 
 from .frames import RandomCorners, clean_frame
-from .labels import CLASS15_NAMES, apply_policy, label_mask
+from .labels import CLASS15_NAMES, LABEL_SETS, apply_policy, label_mask
 
 N_FOLDS = 5
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
@@ -98,6 +98,11 @@ def build_transform(size, train, clean=True):
     return T.Compose(steps + [T.ToTensor(), T.Normalize(MEAN, STD)])
 
 
+def only_finding(rows, finding):
+    """Rows of one finding, to train a model for a single clinical scale."""
+    return [r for r in rows if LABEL_SETS[r["label"]][0][0] == finding]
+
+
 def external_rows(rows):
     """Reserved outside tests: LIMUC test patients and half of GastroVision."""
     return [r for r in rows if r["fold"] == "test"]
@@ -128,13 +133,14 @@ class MixedSampler(Sampler):
     their labels, because more than half of LIMUC is Mayo 0. Reproducible per (seed, epoch).
     """
 
-    def __init__(self, rows, extra_ratio=0.5, seed=0):
+    def __init__(self, rows, extra_ratio=0.5, seed=0, n_extra=None):
+        """n_extra: exact number of extra images per epoch, instead of extra_ratio."""
         self.main = [i for i, r in enumerate(rows) if r["source"] == "hyperkvasir"]
         self.extra = [i for i, r in enumerate(rows) if r["source"] != "hyperkvasir"]
         labels = [rows[i]["label"] for i in self.extra]
         count = {c: labels.count(c) for c in set(labels)}
         self.p = np.array([1 / count[c] for c in labels])
-        self.n_extra = min(int(len(self.main) * extra_ratio), len(self.extra))
+        self.n_extra = min(int(len(self.main) * extra_ratio) if n_extra is None else n_extra, len(self.extra))
         self.seed, self.epoch = seed, 0
 
     def set_epoch(self, epoch):

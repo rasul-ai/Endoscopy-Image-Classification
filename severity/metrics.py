@@ -71,16 +71,27 @@ def _range_scores(probs):
     return scores
 
 
-def calibrate_ranges(probs, grades, alpha=0.1):
+def _ring_scores(probs):
+    """OCP-PLL score (Ju et al. 2027, Eq. 3): probability of all grades at most as far from the top grade."""
+    probs = np.asarray(probs)
+    k = np.arange(probs.shape[1])
+    d = np.abs(k[None] - probs.argmax(1)[:, None])
+    return (probs[:, None, :] * (d[:, None, :] <= d[:, :, None])).sum(2)
+
+
+RANGE_SCORES = {"neighbour": _range_scores, "ocp": _ring_scores}
+
+
+def calibrate_ranges(probs, grades, alpha=0.1, score="neighbour"):
     """Split-conformal threshold from held-out validation images with exact grades."""
-    s = _range_scores(np.asarray(probs))[np.arange(len(grades)), grades]
+    s = RANGE_SCORES[score](np.asarray(probs))[np.arange(len(grades)), grades]
     rank = int(np.ceil((len(s) + 1) * (1 - alpha)))
     return np.inf if rank > len(s) else np.sort(s)[rank - 1]
 
 
-def grade_ranges(probs, threshold):
+def grade_ranges(probs, threshold, score="neighbour"):
     """(lowest, highest) grade per image. The top grade is always included."""
     probs = np.asarray(probs)
-    inside = _range_scores(probs) <= threshold
+    inside = RANGE_SCORES[score](probs) <= threshold
     inside[np.arange(len(probs)), probs.argmax(1)] = True
     return inside.argmax(1), probs.shape[1] - 1 - inside[:, ::-1].argmax(1)
